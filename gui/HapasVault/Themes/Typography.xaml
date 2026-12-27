@@ -1,8 +1,8 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
   <!-- Roboto / Roboto Mono (OFL), встроены в сборку -->
-  <FontFamily x:Key="Font.Sans">pack://application:,,,/HapasVault;component/Fonts/#Roboto</FontFamily>
-  <FontFamily x:Key="Font.Mono">pack://application:,,,/HapasVault;component/Fonts/#Roboto Mono</FontFamily>
+  <FontFamily x:Key="Font.Sans">pack://application:,,,/Fonts/#Roboto</FontFamily>
+  <FontFamily x:Key="Font.Mono">pack://application:,,,/Fonts/#Roboto Mono</FontFamily>
 
   <Style x:Key="Text" TargetType="TextBlock">
     <Setter Property="FontFamily" Value="{StaticResource Font.Sans}" />

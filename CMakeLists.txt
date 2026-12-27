@@ -20,7 +20,7 @@ add_library(pmcore STATIC
 target_include_directories(pmcore PUBLIC core third_party/monocypher)
 
 # Клиент ПК (позже — DLL для GUI)
-add_library(pmclient STATIC client/pmclient.c client/pmnet.c client/pmserial.c)
+add_library(pmclient STATIC client/pmclient.c client/pmlocal.c client/pmnet.c client/pmserial.c)
 target_include_directories(pmclient PUBLIC client)
 target_link_libraries(pmclient PUBLIC pmcore)
 if(WIN32)
@@ -61,6 +61,12 @@ add_executable(pmtests tests/test_main.c sim/hal_sim.c)
 target_include_directories(pmtests PRIVATE sim)
 target_link_libraries(pmtests PRIVATE pmcore pmclient)
 add_test(NAME pmtests COMMAND pmtests)
+
+# Локальные токены: файлы вместо платы, совместимость копий с ядром токена
+add_executable(pmlocaltest tests/local_main.c sim/hal_sim.c)
+target_include_directories(pmlocaltest PRIVATE sim)
+target_link_libraries(pmlocaltest PRIVATE pmcore pmclient)
+add_test(NAME pmlocal COMMAND pmlocaltest)
 
 # Фаззинг разбора команд и кадров (в CI — под ASan/UBSan)
 add_executable(pmfuzz tests/fuzz_main.c sim/hal_sim.c)

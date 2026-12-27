@@ -150,8 +150,12 @@ public sealed partial class LockViewModel(ShellViewModel shell) : ObservableObje
     [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(UnlockCommand))] private bool _isWorking;
 
     public bool HasKey => Shell.Token.HasKey;
+    public bool IsLocal => Shell.Local != null;
 
-    public string Subtitle => Shell.Info is { } i
+    [RelayCommand]
+    private Task SwitchToken() => Shell.ShowTokensAsync();
+
+    public string Subtitle => IsLocal ? $"Токен «{Shell.LocalName}»" : Shell.Info is { } i
         ? $"{Ru.Plural(i.Count, "запись", "записи", "записей")} · токен подключён {Ru.Duration(i.UptimeSeconds)}"
         : "Токен подключён";
 

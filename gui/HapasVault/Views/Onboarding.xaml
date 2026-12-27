@@ -1,7 +1,8 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:c="clr-namespace:HapasVault.Controls"
-                    xmlns:vm="clr-namespace:HapasVault.ViewModels">
+                    xmlns:vm="clr-namespace:HapasVault.ViewModels"
+                    xmlns:app="clr-namespace:HapasVault">
   <ResourceDictionary.MergedDictionaries>
     <ResourceDictionary Source="../Themes/Controls.xaml" />
   </ResourceDictionary.MergedDictionaries>
@@ -103,6 +104,44 @@
         </StackPanel>
       </StackPanel>
     </Grid>
+  </DataTemplate>
+
+  <!-- ===================== Локальное издание: выбор токена ===================== -->
+  <DataTemplate DataType="{x:Type vm:TokensViewModel}">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+      <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Width="560" Margin="24">
+        <TextBlock Style="{StaticResource Display.Emphasized}" TextAlignment="Center" Text="{Binding Title}" />
+        <TextBlock Style="{StaticResource Body.Large}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,12,0,28"
+                   Foreground="{DynamicResource OnSurfaceVariant}" Text="{Binding Text}" />
+        <ItemsControl ItemsSource="{Binding Tokens}" Focusable="False">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Button Style="{StaticResource Button.Card}" Padding="20,16" Margin="0,0,0,10" Background="{DynamicResource SurfaceContainerHigh}"
+                      Foreground="{DynamicResource OnSurface}" Command="{Binding SelectCommand}">
+                <DockPanel>
+                  <c:MorphShape DockPanel.Dock="Left" Width="52" Height="52" Margin="0,0,16,0" Shape="Cookie9" TargetShape="Sunny" HoverMorph="True"
+                                Fill="{DynamicResource PrimaryContainer}">
+                    <c:Icon Data="{StaticResource Icon.KeyVertical}" Foreground="{DynamicResource OnPrimaryContainer}" />
+                  </c:MorphShape>
+                  <c:Icon DockPanel.Dock="Right" Data="{StaticResource Icon.ArrowForward}" VerticalAlignment="Center" />
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource Title.Large}" TextTrimming="CharacterEllipsis" Text="{Binding Title}" />
+                    <TextBlock Style="{StaticResource Body.Small}" Foreground="{DynamicResource OnSurfaceVariant}" Text="{Binding Subtitle}" />
+                  </StackPanel>
+                </DockPanel>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,22,0,0">
+          <Button Style="{StaticResource Button.Filled.Large}" Content="Новый токен" c:A.Icon="{StaticResource Icon.Add}" Command="{Binding CreateCommand}" />
+          <Button Style="{StaticResource Button.Outlined.Large}" Margin="12,0,0,0" Content="Импорт копии" c:A.Icon="{StaticResource Icon.UploadFile}"
+                  Command="{Binding ImportCommand}" />
+        </StackPanel>
+        <Button Style="{StaticResource Button.Text}" Margin="0,14,0,0" HorizontalAlignment="Center" Content="Папка с токенами"
+                c:A.Icon="{StaticResource Icon.Folder}" Command="{Binding OpenFolderCommand}" />
+      </StackPanel>
+    </ScrollViewer>
   </DataTemplate>
 
   <!-- ===================== Сопряжение ===================== -->
@@ -236,7 +275,7 @@
                 <StackPanel Visibility="{Binding Step, Converter={StaticResource EqualsVisible}, ConverterParameter=Intro}" VerticalAlignment="Center" Margin="0,40,0,0">
                   <TextBlock Style="{StaticResource Display.Emphasized}" TextAlignment="Center" Text="Новое хранилище" />
                   <TextBlock Style="{StaticResource Body.Large}" TextAlignment="Center" Margin="0,12,0,36" Foreground="{DynamicResource OnSurfaceVariant}"
-                             Text="Три коротких шага. Пароли будут храниться и расшифровываться только на токене." />
+                             Text="{x:Static app:Texts.SetupIntro}" />
                   <UniformGrid Columns="3" Width="720">
                     <Border Style="{StaticResource Card}" Margin="0,0,8,0" c:A.Enter="0">
                       <StackPanel>
@@ -265,10 +304,14 @@
                         </c:MorphShape>
                         <TextBlock Style="{StaticResource Title.Medium}" Margin="0,16,0,6" Text="Мастер-пароль" />
                         <TextBlock Style="{StaticResource Body.Medium}" Foreground="{DynamicResource OnSurfaceVariant}"
-                                   Text="Нужен каждый раз, чтобы открыть хранилище. Без токена он бесполезен." />
+                                   Text="{x:Static app:Texts.SetupMaster}" />
                       </StackPanel>
                     </Border>
                   </UniformGrid>
+                  <TextBox Style="{StaticResource TextField}" Width="420" Margin="0,28,0,0" HorizontalAlignment="Center" MaxLength="60"
+                           c:A.Label="Название токена" c:A.Icon="{StaticResource Icon.Edit}"
+                           Text="{Binding Label, UpdateSourceTrigger=PropertyChanged}"
+                           Visibility="{Binding IsLocal, Converter={StaticResource VisibleWhen}}" />
                   <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,40,0,0">
                     <Button Style="{StaticResource Button.Text}" MinHeight="56" Content="Назад" Command="{Binding CancelCommand}" />
                     <Button Style="{StaticResource Button.Filled.Large}" Margin="12,0,0,0" Content="Начать" c:A.Icon="{StaticResource Icon.ArrowForward}"
@@ -385,7 +428,7 @@
                   </c:MorphShape>
                   <TextBlock Style="{StaticResource Display.Emphasized}" TextAlignment="Center" Margin="0,32,0,8" Text="Готово!" />
                   <TextBlock Style="{StaticResource Body.Large}" TextAlignment="Center" Foreground="{DynamicResource OnSurfaceVariant}"
-                             Text="Хранилище создано и открыто. Храните бумагу со словами отдельно от токена." />
+                             Text="{x:Static app:Texts.SetupDone}" />
                   <Button Style="{StaticResource Button.Filled.Large}" HorizontalAlignment="Center" Margin="0,32,0,0" Content="Открыть хранилище"
                           c:A.Icon="{StaticResource Icon.ArrowForward}" Command="{Binding FinishCommand}" IsDefault="True" />
                 </StackPanel>
@@ -401,10 +444,13 @@
   <DataTemplate DataType="{x:Type vm:RestoreViewModel}">
     <ScrollViewer VerticalScrollBarVisibility="Auto">
       <StackPanel Margin="32,16,32,32" MaxWidth="820">
-        <TextBlock Style="{StaticResource Display.Emphasized}" Text="Восстановление" />
+        <TextBlock Style="{StaticResource Display.Emphasized}" Text="{x:Static app:Texts.RestoreTitle}" />
         <TextBlock Style="{StaticResource Body.Large}" Margin="0,8,0,24" Foreground="{DynamicResource OnSurfaceVariant}"
                    Text="Введите 24 слова по порядку. Достаточно первых четырёх букв каждого слова." />
 
+        <TextBox Style="{StaticResource TextField}" Margin="0,0,8,20" MaxLength="60" c:A.Label="Название токена" c:A.Icon="{StaticResource Icon.Edit}"
+                 Text="{Binding Label, UpdateSourceTrigger=PropertyChanged}"
+                 Visibility="{Binding IsLocal, Converter={StaticResource VisibleWhen}}" />
         <ItemsControl ItemsSource="{Binding Words}" c:A.Shake="{Binding Shake}">
           <ItemsControl.ItemsPanel>
             <ItemsPanelTemplate>
@@ -446,9 +492,9 @@
               <Button Style="{StaticResource Button.Tonal}" Content="Выбрать файл…" Margin="8,0,0,0" Command="{Binding PickBackupCommand}" />
             </StackPanel>
             <StackPanel VerticalAlignment="Center">
-              <TextBlock Style="{StaticResource Title.Medium}" Text="Резервная копия (необязательно)" />
+              <TextBlock Style="{StaticResource Title.Medium}" Text="{x:Static app:Texts.BackupTitle}" />
               <TextBlock Style="{StaticResource Body.Medium}" Foreground="{DynamicResource OnSurfaceVariant}" Margin="0,4,16,0"
-                         Text="Без копии восстановится доступ, но хранилище будет пустым."
+                         Text="{x:Static app:Texts.BackupHint}"
                          Visibility="{Binding BackupName, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
               <TextBlock Style="{StaticResource Body.Medium}" Foreground="{DynamicResource Primary}" Margin="0,4,16,0" Text="{Binding BackupName}"
                          Visibility="{Binding BackupName, Converter={StaticResource VisibleWhen}}" />
@@ -456,24 +502,27 @@
           </DockPanel>
         </Border>
 
-        <TextBlock Style="{StaticResource Title.Large}" Margin="0,32,0,4" Text="Новый мастер-пароль" />
+        <TextBlock Style="{StaticResource Title.Large}" Margin="0,32,0,4" Text="{Binding PasswordTitle}" />
         <TextBlock Style="{StaticResource Body.Medium}" Margin="0,0,0,16" Foreground="{DynamicResource OnSurfaceVariant}"
-                   Text="Можно взять прежний или придумать новый — он заменит старый." />
+                   Text="{Binding PasswordHint}" />
         <UniformGrid Columns="2">
           <StackPanel Margin="0,0,8,0">
             <c:PasswordField Label="Мастер-пароль" Password="{Binding Password}" Error="{Binding PasswordError}" />
-            <c:WavyProgress Margin="4,12,4,0" Value="{Binding StrengthValue}" Foreground="{Binding Strength, Converter={StaticResource StrengthBrush}}"
-                            Track="{DynamicResource SurfaceContainerHighest}" />
-            <TextBlock Style="{StaticResource Body.Small}" Margin="16,4,0,0" Foreground="{DynamicResource OnSurfaceVariant}" Text="{Binding StrengthText}" />
+            <StackPanel Visibility="{Binding HasBackup, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}">
+              <c:WavyProgress Margin="4,12,4,0" Value="{Binding StrengthValue}" Foreground="{Binding Strength, Converter={StaticResource StrengthBrush}}"
+                              Track="{DynamicResource SurfaceContainerHighest}" />
+              <TextBlock Style="{StaticResource Body.Small}" Margin="16,4,0,0" Foreground="{DynamicResource OnSurfaceVariant}" Text="{Binding StrengthText}" />
+            </StackPanel>
           </StackPanel>
-          <c:PasswordField Margin="8,0,0,0" VerticalAlignment="Top" Label="Ещё раз" Password="{Binding Confirm}" Error="{Binding ConfirmError}" />
+          <c:PasswordField Margin="8,0,0,0" VerticalAlignment="Top" Label="Ещё раз" Password="{Binding Confirm}" Error="{Binding ConfirmError}"
+                           Visibility="{Binding HasBackup, Converter={StaticResource VisibleWhen}, ConverterParameter=invert}" />
         </UniformGrid>
 
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,32,0,0">
           <c:LoadingIndicator Width="40" Height="40" Margin="0,0,16,0" Foreground="{DynamicResource Primary}"
                               Visibility="{Binding IsWorking, Converter={StaticResource VisibleWhen}}" />
           <Button Style="{StaticResource Button.Text}" MinHeight="56" Content="Отмена" Command="{Binding CancelCommand}" />
-          <Button Style="{StaticResource Button.Filled.Large}" Margin="12,0,0,0" Content="Восстановить" c:A.Icon="{StaticResource Icon.RestartAlt}"
+          <Button Style="{StaticResource Button.Filled.Large}" Margin="12,0,0,0" Content="{x:Static app:Texts.RestoreButton}" c:A.Icon="{StaticResource Icon.RestartAlt}"
                   Command="{Binding RestoreCommand}" IsEnabled="{Binding IsWorking, Converter={StaticResource Not}}" />
         </StackPanel>
       </StackPanel>
@@ -496,6 +545,9 @@
                   c:A.Icon="{StaticResource Icon.LockOpen}" Command="{Binding UnlockCommand}" IsDefault="True" />
           <c:WavyProgress Margin="8,16,8,0" IsIndeterminate="True" Foreground="{DynamicResource Primary}" Track="{DynamicResource SecondaryContainer}"
                           Visibility="{Binding IsWorking, Converter={StaticResource VisibleWhen}}" />
+          <Button Style="{StaticResource Button.Text}" Margin="0,12,0,0" HorizontalAlignment="Center" Content="Другой токен"
+                  c:A.Icon="{StaticResource Icon.SwapHoriz}" Command="{Binding SwitchTokenCommand}"
+                  Visibility="{Binding IsLocal, Converter={StaticResource VisibleWhen}}" />
         </StackPanel>
 
         <Border CornerRadius="20" Padding="18,14" Margin="0,32,0,0" Background="{DynamicResource ErrorContainer}"

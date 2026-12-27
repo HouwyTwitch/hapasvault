@@ -3,6 +3,7 @@
 #include "pmapi.h"
 #include "bip39.h"
 #include "pmclient.h"
+#include "pmlocal.h"
 #include "pmnet.h"
 #include "pmserial.h"
 #include "monocypher.h"
@@ -19,6 +20,7 @@
 enum { T_NONE, T_TCP, T_SERIAL };
 
 struct pmapi {
+    pm_local *local;      /* не NULL — локальный токен: транспорта нет, c не используется */
     pm_client c;
     int       transport;
     pm_sock   sock;
@@ -70,20 +72,41 @@ pmapi *pmapi_create(const char *identity_path)
     return h;
 }
 
+pmapi *pmapi_create_local(void)
+{
+    pmapi *h = calloc(1, sizeof *h);
+    if (!h) return NULL;
+    h->sock = PM_BAD_SOCK;
+    h->serial = PM_BAD_SERIAL;
+    h->local = pml_create();
+    if (!h->local) { free(h); return NULL; }
+    return h;
+}
+
+int pmapi_local_open(pmapi *h, const char *base) { return h->local ? pml_open(h->local, base) : PMC_E_NO_DEVICE; }
+int pmapi_local_new(pmapi *h, const char *base, const char *label)
+{
+    return h->local ? pml_new(h->local, base, label) : PMC_E_NO_DEVICE;
+}
+int pmapi_local_label(const char *base, char *label, size_t cap) { return pml_label(base, label, cap); }
+int pmapi_local_rename(const char *base, const char *label) { return pml_rename(base, label); }
+
 void pmapi_destroy(pmapi *h)
 {
     if (!h) return;
     pmapi_detach(h);
+    pml_destroy(h->local);
     pmc_wipe(&h->c);
     free(h->id_path);
     free(h);
 }
 
-int pmapi_is_paired(const pmapi *h) { return h->c.paired; }
-int pmapi_has_key(const pmapi *h) { return h->c.have_kpc; }
+int pmapi_is_paired(const pmapi *h) { return h->local ? pml_is_open(h->local) : h->c.paired; }
+int pmapi_has_key(const pmapi *h) { return h->local ? pml_is_open(h->local) : h->c.have_kpc; }
 
 void pmapi_set_argon(pmapi *h, uint32_t kib, uint32_t passes)
 {
+    if (h->local) { pml_set_argon(h->local, kib, passes); return; }
     if (kib >= 8) h->c.argon_blocks = kib;
     if (passes >= 1) h->c.argon_passes = passes;
 }
@@ -111,6 +134,7 @@ int pmapi_has_simulator(void)
 
 int pmapi_attach(pmapi *h, uint16_t port)
 {
+    if (h->local) return PMC_E_NO_DEVICE;
     pmapi_detach(h);
 #ifdef PM_NO_SIMULATOR
     (void)port;
@@ -129,6 +153,7 @@ int pmapi_find_usb(char *path, size_t cap) { return pm_serial_find(path, cap); }
 
 int pmapi_attach_serial(pmapi *h, const char *path)
 {
+    if (h->local) return PMC_E_NO_DEVICE;
     pmapi_detach(h);
     /* X25519 на Cortex-M0+ — десятки миллисекунд, рукопожатие и запись flash — до секунды */
     int busy = 0;
@@ -140,6 +165,7 @@ int pmapi_attach_serial(pmapi *h, const char *path)
 
 int pmapi_attach_usb(pmapi *h)
 {
+    if (h->local) return PMC_E_NO_DEVICE;
     char path[64];
     if (!pm_serial_find(path, sizeof path)) {
         pmapi_detach(h);
@@ -150,6 +176,7 @@ int pmapi_attach_usb(pmapi *h)
 
 void pmapi_detach(pmapi *h)
 {
+    if (h->local) { pml_close(h->local); return; }
     pm_net_close(h->sock);
     pm_serial_close(h->serial);
     h->sock = PM_BAD_SOCK;
@@ -158,12 +185,13 @@ void pmapi_detach(pmapi *h)
     pm_session_clear(&h->c.sess);
 }
 
-int pmapi_is_attached(const pmapi *h) { return h->transport != T_NONE; }
+int pmapi_is_attached(const pmapi *h) { return h->local ? pml_is_open(h->local) : h->transport != T_NONE; }
 
 int pmapi_transport(const pmapi *h) { return h->transport; }
 
 int pmapi_pair(pmapi *h)
 {
+    if (h->local) return PMC_E_NO_DEVICE;
     int rc = io(h, pmc_pair(&h->c));
     if (rc != 0) return rc;
     rc = save_id(h);
@@ -172,6 +200,7 @@ int pmapi_pair(pmapi *h)
 
 int pmapi_pair_words(pmapi *h, const char *words)
 {
+    if (h->local) return PMC_E_NO_DEVICE;
     int rc = io(h, pmc_pair_words(&h->c, words));
     if (rc != 0) return rc;
     rc = save_id(h);
@@ -180,12 +209,14 @@ int pmapi_pair_words(pmapi *h, const char *words)
 
 int pmapi_forget_pairing(pmapi *h)
 {
+    if (h->local) return PMC_E_NO_DEVICE;
     pmc_forget_token(&h->c, -1);
     return save_id(h);
 }
 
 int pmapi_who(pmapi *h, uint8_t token_id[8], int *setup, int *pcs)
 {
+    if (h->local) return PMC_E_NO_DEVICE;
     uint8_t pk[32];
     int rc = io(h, pmc_who(&h->c, pk, setup, pcs));
     if (rc == 0) memcpy(token_id, pk, 8);
@@ -221,32 +252,38 @@ int pmapi_token_forget(pmapi *h, int index)
     return save_id(h);
 }
 
-int pmapi_pc_list(pmapi *h, pmapi_pc_cb cb, void *ctx) { return io(h, pmc_pc_list(&h->c, cb, ctx)); }
-int pmapi_pc_remove(pmapi *h, int slot) { return io(h, pmc_pc_remove(&h->c, slot)); }
-int pmapi_pc_label(pmapi *h, const char *label) { return io(h, pmc_pc_label(&h->c, label)); }
+int pmapi_pc_list(pmapi *h, pmapi_pc_cb cb, void *ctx) { return h->local ? PMC_E_NO_DEVICE : io(h, pmc_pc_list(&h->c, cb, ctx)); }
+int pmapi_pc_remove(pmapi *h, int slot) { return h->local ? PMC_E_NO_DEVICE : io(h, pmc_pc_remove(&h->c, slot)); }
+int pmapi_pc_label(pmapi *h, const char *label) { return h->local ? PMC_E_NO_DEVICE : io(h, pmc_pc_label(&h->c, label)); }
 
-int pmapi_connect(pmapi *h) { return io(h, pmc_connect(&h->c)); }
+int pmapi_connect(pmapi *h) { return h->local ? PMC_E_NO_DEVICE : io(h, pmc_connect(&h->c)); }
 
-int pmapi_info(pmapi *h, pmapi_info_t *info)
+static int copy_info(pmapi_info_t *info, const pmc_info_t *i)
 {
-    pmc_info_t i;
-    int rc = io(h, pmc_info(&h->c, &i));
-    if (rc != 0) return rc;
-    info->paired = i.paired;
-    info->setup_done = i.setup_done;
-    info->unlocked = i.unlocked;
-    info->proto = i.proto;
-    info->count = i.count;
-    info->uptime_s = i.uptime_s;
-    info->used = i.used;
-    info->capacity = i.capacity;
+    info->paired = i->paired;
+    info->setup_done = i->setup_done;
+    info->unlocked = i->unlocked;
+    info->proto = i->proto;
+    info->count = i->count;
+    info->uptime_s = i->uptime_s;
+    info->used = i->used;
+    info->capacity = i->capacity;
     return 0;
 }
 
-int pmapi_setup_begin(pmapi *h, char *words, size_t cap) { return io(h, pmc_setup_begin(&h->c, words, cap)); }
+int pmapi_info(pmapi *h, pmapi_info_t *info)
+{
+    if (h->local) { pmc_info_t i; pml_info(h->local, &i); return copy_info(info, &i); }
+    pmc_info_t i;
+    int rc = io(h, pmc_info(&h->c, &i));
+    return rc != 0 ? rc : copy_info(info, &i);
+}
+
+int pmapi_setup_begin(pmapi *h, char *words, size_t cap) { return h->local ? pml_setup_begin(h->local, words, cap) : io(h, pmc_setup_begin(&h->c, words, cap)); }
 
 int pmapi_setup_commit(pmapi *h, const char *master_password)
 {
+    if (h->local) return pml_setup_commit(h->local, master_password);
     int rc = io(h, pmc_setup_commit(&h->c, master_password));
     return rc == 0 ? save_id(h) : rc;
 }
@@ -254,61 +291,63 @@ int pmapi_setup_commit(pmapi *h, const char *master_password)
 int pmapi_restore(pmapi *h, const char *words, const char *master_password,
                   const uint8_t *backup, size_t backup_len)
 {
+    if (h->local) return pml_restore(h->local, words, master_password, backup, backup_len);
     int rc = io(h, pmc_restore(&h->c, words, master_password, backup, backup_len));
     return rc == 0 ? save_id(h) : rc;
 }
 
-int pmapi_unlock(pmapi *h, const char *master_password) { return io(h, pmc_unlock(&h->c, master_password)); }
-int pmapi_lock(pmapi *h) { return io(h, pmc_lock(&h->c)); }
+int pmapi_unlock(pmapi *h, const char *master_password) { return h->local ? pml_unlock(h->local, master_password) : io(h, pmc_unlock(&h->c, master_password)); }
+int pmapi_lock(pmapi *h) { return h->local ? pml_lock(h->local) : io(h, pmc_lock(&h->c)); }
 
-int pmapi_list(pmapi *h, pmapi_list_cb cb, void *ctx) { return io(h, pmc_list(&h->c, cb, ctx)); }
+int pmapi_list(pmapi *h, pmapi_list_cb cb, void *ctx) { return h->local ? pml_list(h->local, cb, ctx) : io(h, pmc_list(&h->c, cb, ctx)); }
 
 int pmapi_get(pmapi *h, uint32_t id, char *login, size_t login_cap, char *password, size_t pw_cap)
 {
-    return io(h, pmc_get(&h->c, id, login, login_cap, password, pw_cap));
+    return h->local ? pml_get(h->local, id, login, login_cap, password, pw_cap) : io(h, pmc_get(&h->c, id, login, login_cap, password, pw_cap));
 }
 
 int pmapi_add(pmapi *h, const char *category, const char *name, const char *login,
               const char *password, uint32_t *id_out)
 {
-    return io(h, pmc_add(&h->c, category, name, login, password, id_out));
+    return pmapi_add_otp(h, category, name, login, password, NULL, 0, id_out);
 }
 
-int pmapi_delete(pmapi *h, uint32_t id) { return io(h, pmc_delete(&h->c, id)); }
+int pmapi_delete(pmapi *h, uint32_t id) { return h->local ? pml_delete(h->local, id) : io(h, pmc_delete(&h->c, id)); }
 
 int pmapi_add_otp(pmapi *h, const char *category, const char *name, const char *login,
                   const char *password, const uint8_t *otp, size_t otp_len, uint32_t *id_out)
 {
-    return io(h, pmc_add_otp(&h->c, category, name, login, password, otp, otp_len, id_out));
+    return h->local ? pml_add_otp(h->local, category, name, login, password, otp, otp_len, id_out) : io(h, pmc_add_otp(&h->c, category, name, login, password, otp, otp_len, id_out));
 }
 
 int pmapi_update(pmapi *h, uint32_t id, const char *category, const char *name, const char *login,
                  const char *password, int otp_mode, const uint8_t *otp, size_t otp_len)
 {
-    return io(h, pmc_update(&h->c, id, category, name, login, password, otp_mode, otp, otp_len));
+    return h->local ? pml_update(h->local, id, category, name, login, password, otp_mode, otp, otp_len) : io(h, pmc_update(&h->c, id, category, name, login, password, otp_mode, otp, otp_len));
 }
 
 int pmapi_otp(pmapi *h, uint32_t id, uint64_t unix_time, char *code, size_t cap, uint8_t *type, uint8_t *period)
 {
-    return io(h, pmc_otp(&h->c, id, unix_time, code, cap, type, period));
+    return h->local ? pml_otp(h->local, id, unix_time, code, cap, type, period) : io(h, pmc_otp(&h->c, id, unix_time, code, cap, type, period));
 }
 int pmapi_steam_conf(pmapi *h, uint32_t id, uint64_t unix_time, const char *tag, uint8_t key[20])
 {
-    return io(h, pmc_steam_conf(&h->c, id, unix_time, tag, key));
+    return h->local ? pml_steam_conf(h->local, id, unix_time, tag, key) : io(h, pmc_steam_conf(&h->c, id, unix_time, tag, key));
 }
 int pmapi_steam_info(pmapi *h, uint32_t id, uint64_t *steamid, char *revocation, size_t cap)
 {
-    return io(h, pmc_steam_info(&h->c, id, steamid, revocation, cap));
+    return h->local ? pml_steam_info(h->local, id, steamid, revocation, cap) : io(h, pmc_steam_info(&h->c, id, steamid, revocation, cap));
 }
-int pmapi_log(pmapi *h, pmapi_log_cb cb, void *ctx) { return io(h, pmc_log(&h->c, cb, ctx)); }
+int pmapi_log(pmapi *h, pmapi_log_cb cb, void *ctx) { return h->local ? pml_log(h->local, cb, ctx) : io(h, pmc_log(&h->c, cb, ctx)); }
 
 int pmapi_backup(pmapi *h, uint8_t *out, size_t cap, size_t *len)
 {
-    return io(h, pmc_backup(&h->c, out, cap, len));
+    return h->local ? pml_backup(h->local, out, cap, len) : io(h, pmc_backup(&h->c, out, cap, len));
 }
 
 int pmapi_factory_reset(pmapi *h)
 {
+    if (h->local) return pml_erase(h->local);
     int rc = io(h, pmc_factory_reset(&h->c));
     return rc == 0 ? save_id(h) : rc;
 }

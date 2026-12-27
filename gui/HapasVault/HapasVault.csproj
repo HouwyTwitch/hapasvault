@@ -6,6 +6,9 @@
     <!-- позволяет собирать (но не запускать) на Linux -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <AssemblyName>HapasVault</AssemblyName>
+    <!-- локальное издание (токены в файлах, без платы): -p:LocalEdition=true -> HapasVaultLocal.exe -->
+    <AssemblyName Condition="'$(LocalEdition)' == 'true'">HapasVaultLocal</AssemblyName>
+    <DefineConstants Condition="'$(LocalEdition)' == 'true'">$(DefineConstants);LOCAL_EDITION</DefineConstants>
     <RootNamespace>HapasVault</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>

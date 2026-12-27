@@ -268,12 +268,28 @@ jobs:
           -p:Version=${{ steps.ver.outputs.version }}
           -p:InformationalVersion=${{ steps.ver.outputs.version }}+${{ github.sha }}
 
+      # Локальное издание (токены в файлах, без платы): тот же код с LOCAL_EDITION. obj чистим,
+      # чтобы разметка, скомпилированная для HapasVault.exe, не попала в HapasVaultLocal.exe
+      - name: Publish local edition
+        shell: pwsh
+        run: |
+          Remove-Item gui/HapasVault/obj, gui/HapasVault/bin -Recurse -Force
+          dotnet publish gui/HapasVault/HapasVault.csproj -c Release -r win-x64 --self-contained `
+            -p:LocalEdition=true `
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:EnableCompressionInSingleFile=true -p:DebugType=none -o publish-local `
+            "-p:PmNativeDir=${{ github.workspace }}/${{ env.STABLE == 'true' && 'build-nosim/' || 'build/' }}" `
+            "-p:Version=${{ steps.ver.outputs.version }}" `
+            "-p:InformationalVersion=${{ steps.ver.outputs.version }}+${{ github.sha }}"
+          if ($LASTEXITCODE -ne 0) { throw "publish failed" }
+
       # PmNativeDir из командной строки — глобальное свойство: Directory.Build.props не
       # добавит к нему «/», и без него csproj молча не найдёт pmapi.dll
       - name: Check published pmapi.dll
         shell: pwsh
         run: |
           if (-not (Test-Path publish/pmapi.dll)) { throw "publish/pmapi.dll нет: проверьте PmNativeDir" }
+          if ((Get-FileHash publish/pmapi.dll).Hash -ne (Get-FileHash publish-local/pmapi.dll).Hash) { throw "publish-local/pmapi.dll — другая сборка" }
           if ($env:STABLE -ne 'true') { exit 0 }
           $a = (Get-FileHash publish/pmapi.dll).Hash
           $b = (Get-FileHash build-nosim/Release/pmapi.dll).Hash
@@ -290,7 +306,7 @@ jobs:
           $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName | Select-Object -Last 1
           try {
             & $signtool.FullName sign /fd SHA256 /td SHA256 /tr http://timestamp.digicert.com `
-              /f $pfx /p $env:SIGN_PFX_PASSWORD publish/HapasVault.exe publish/pmapi.dll
+              /f $pfx /p $env:SIGN_PFX_PASSWORD publish/HapasVault.exe publish/pmapi.dll publish-local/HapasVaultLocal.exe publish-local/pmapi.dll
             if ($LASTEXITCODE -ne 0) { throw "signtool failed" }
           } finally { Remove-Item $pfx -Force }
 
@@ -305,6 +321,19 @@ jobs:
           $crash = Join-Path $env:APPDATA 'HapasVault/crash.log'
           if (Test-Path $crash) { Get-Content $crash }
           if ($p.ExitCode -ne 0) { throw "screenshots: exit code $($p.ExitCode)" }
+
+      # Локальное издание — на настоящем файловом движке: создать, импортировать копию, выбрать токен
+      - name: Run local edition screens
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath publish-local/HapasVaultLocal.exe -ArgumentList '--screenshots', "$PWD/screenshots/local" `
+               -PassThru -RedirectStandardOutput local.log -RedirectStandardError local.err
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); throw "local screenshots: timeout" }
+          Get-Content local.log, local.err -ErrorAction SilentlyContinue
+          if (Test-Path screenshots/local/errors.txt) { Get-Content screenshots/local/errors.txt }
+          $crash = Join-Path $env:APPDATA 'HapasVaultLocal/crash.log'
+          if (Test-Path $crash) { Get-Content $crash }
+          if ($p.ExitCode -ne 0) { throw "local screenshots: exit code $($p.ExitCode)" }
 
       - name: Upload screenshots
         if: always()
@@ -332,6 +361,12 @@ jobs:
           Copy-Item gui/THIRD_PARTY.md $dir
           Compress-Archive -Path "$dir/*" -DestinationPath "dist/$name.zip"
 
+          $local = "dist/HapasVaultLocal-${{ steps.ver.outputs.version }}-win64"
+          New-Item -ItemType Directory -Force -Path $local | Out-Null
+          Copy-Item publish-local/HapasVaultLocal.exe, publish-local/pmapi.dll, README.md, LICENSE, SECURITY.md, gui/THIRD_PARTY.md $local
+          Copy-Item third_party/monocypher/LICENCE.md "$local/LICENCE-monocypher.md"
+          Compress-Archive -Path "$local/*" -DestinationPath "$local.zip"
+
       - name: Upload build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -342,7 +377,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-zip
-          path: dist/${{ steps.ver.outputs.package }}.zip
+          path: dist/*.zip
           retention-days: 3
 
   release:

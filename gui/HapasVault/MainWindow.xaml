@@ -3,12 +3,13 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:c="clr-namespace:HapasVault.Controls"
         xmlns:vm="clr-namespace:HapasVault.ViewModels"
-        Title="HapasVault" Width="1220" Height="800" MinWidth="900" MinHeight="620"
+        xmlns:app="clr-namespace:HapasVault"
+        Title="{x:Static app:Edition.Title}" Width="1220" Height="800" MinWidth="900" MinHeight="620"
         WindowStartupLocation="CenterScreen" UseLayoutRounding="True"
         Background="{DynamicResource Surface}" Foreground="{DynamicResource OnSurface}"
         FontFamily="{StaticResource Font.Sans}" FontSize="14"
         TextOptions.TextFormattingMode="Ideal" TextOptions.TextRenderingMode="ClearType"
-        Icon="pack://application:,,,/HapasVault;component/Assets/app.ico">
+        Icon="pack://application:,,,/Assets/app.ico">
   <WindowChrome.WindowChrome>
     <WindowChrome CaptionHeight="52" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False" />
   </WindowChrome.WindowChrome>
@@ -50,7 +51,7 @@
                       WindowChrome.IsHitTestVisibleInChrome="True">
           <c:Icon Data="{StaticResource Icon.KeyVerticalFill}" Width="16" Height="16" Foreground="{DynamicResource OnPrimary}" />
         </c:MorphShape>
-        <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" Text="HapasVault" />
+        <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" Text="{x:Static app:Edition.Title}" />
         <Border Margin="14,0,0,0" CornerRadius="10" Padding="10,3" VerticalAlignment="Center" Background="{DynamicResource SurfaceContainerHigh}"
                 Visibility="{Binding Status, Converter={StaticResource VisibleWhen}}">
           <StackPanel Orientation="Horizontal">

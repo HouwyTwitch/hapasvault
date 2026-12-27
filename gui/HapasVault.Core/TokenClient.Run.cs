@@ -12,6 +12,10 @@ public sealed partial class TokenClient
             nint h = Handle;
             return await Task.Run(() => f(h)).ConfigureAwait(false);
         }
+        catch (TokenException e) when (IsLocal && LocalMessage(e.Error) is { } text)
+        {
+            throw new TokenException(e.Code, e.Error, text);
+        }
         finally
         {
             _gate.Release();

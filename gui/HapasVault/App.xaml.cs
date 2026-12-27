@@ -37,8 +37,8 @@ public partial class App : Application
 
         if (shots == null)
         {
-            _single = new Mutex(true, @"Local\HapasVault.SingleInstance", out bool first);
-            _showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\HapasVault.Show");
+            _single = new Mutex(true, $@"Local\{Edition.Id}.SingleInstance", out bool first);
+            _showSignal = new EventWaitHandle(false, EventResetMode.AutoReset, $@"Local\{Edition.Id}.Show");
             if (!first)
             {
                 // уже запущен (возможно, в трее) — просим его показаться
@@ -63,13 +63,18 @@ public partial class App : Application
         string? nativeProblem = null;
         try
         {
-            token = new TokenClient(AppSettings.IdentityPath);
+            token = Edition.IsLocal ? TokenClient.CreateLocal(shots != null
+                ? Directory.CreateTempSubdirectory("hapas-shots-").FullName
+                : AppSettings.TokensFolder) : new TokenClient(AppSettings.IdentityPath);
         }
-        catch (Exception ex) when (ex is DllNotFoundException or BadImageFormatException or EntryPointNotFoundException or TokenException)
+        catch (Exception ex) when (ex is DllNotFoundException or BadImageFormatException or EntryPointNotFoundException or TokenException
+                                       or IOException or UnauthorizedAccessException)
         {
             // без pmapi.dll работать с токеном нельзя, но интерфейс можно посмотреть
             token = new DemoTokenClient();
-            nativeProblem = "Не найден pmapi.dll — запущен демо-режим.";
+            nativeProblem = ex is DllNotFoundException or BadImageFormatException or EntryPointNotFoundException
+                ? "Не найден pmapi.dll — запущен демо-режим."
+                : ex.Message + " Запущен демо-режим.";
             demo = true;
         }
 
@@ -85,7 +90,9 @@ public partial class App : Application
 
         if (shots != null)
         {
-            int code = await Screenshots.RunAsync(window, _shell, shots);
+            int code = Edition.IsLocal
+                ? await Screenshots.RunLocalAsync(window, _shell, shots)
+                : await Screenshots.RunAsync(window, _shell, shots);
             Shutdown(code);
             return;
         }
@@ -121,7 +128,7 @@ public partial class App : Application
         window.Icon = AppIcon.WindowIcon(AppIcon.Ico(fill, on));
         if (_tray == null) return;
         int px = (int)Math.Round(16 * VisualTreeHelper.GetDpi(window).DpiScaleX);
-        _tray.SetIcon(AppIcon.Handle(fill, on, Math.Max(16, px)), "HapasVault");
+        _tray.SetIcon(AppIcon.Handle(fill, on, Math.Max(16, px)), Edition.Title);
     }
 
     private void HideToTray()
@@ -129,7 +136,7 @@ public partial class App : Application
         MainWindow?.Hide();
         if (_trayHintShown || _shell?.Settings.TrayHintShown == true) return;
         _trayHintShown = true;
-        _tray?.Notify("HapasVault работает в трее", "Горячая клавиша и автоблокировка действуют. Выход — правой кнопкой по значку.");
+        _tray?.Notify($"{Edition.Title} работает в трее", "Горячая клавиша и автоблокировка действуют. Выход — правой кнопкой по значку.");
         if (_shell != null) { _shell.Settings.TrayHintShown = true; _shell.Settings.Save(); }
     }
 
@@ -154,7 +161,7 @@ public partial class App : Application
             mi.Click += (_, _) => act();
             return mi;
         }
-        menu.Items.Add(Item("Открыть HapasVault", ShowFromTray));
+        menu.Items.Add(Item($"Открыть {Edition.Title}", ShowFromTray));
         if (_shell.Page is VaultShellViewModel)
             menu.Items.Add(Item("Заблокировать", () => _ = _shell.LockAsync()));
         menu.Items.Add(new System.Windows.Controls.Separator());

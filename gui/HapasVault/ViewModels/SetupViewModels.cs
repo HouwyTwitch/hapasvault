@@ -89,12 +89,17 @@ public sealed partial class SetupViewModel(ShellViewModel shell) : MasterPasswor
         _ => "",
     };
 
+    /// <summary>Локальное издание: название нового токена.</summary>
+    public bool IsLocal => shell.Local != null;
+    [ObservableProperty] private string _label = shell.NextLocalName();
+
     [RelayCommand]
     private async Task Begin()
     {
         IsBusy = true;
         try
         {
+            if (shell.Local is { } local) await local.NewLocalAsync(Label.Trim().Length > 0 ? Label : shell.NextLocalName());
             var words = await shell.Token.BeginSetupAsync();
             Words.Clear();
             for (int i = 0; i < words.Length; i++) Words.Add(new WordCell(i + 1, words[i]));
@@ -176,11 +181,11 @@ public sealed partial class SetupViewModel(ShellViewModel shell) : MasterPasswor
     private Task Finish() => shell.RefreshAsync();
 
     [RelayCommand]
-    private void Cancel()
+    private Task Cancel()
     {
         Words.Clear();
         WipePasswords();
-        shell.Page = new WelcomeViewModel(shell);
+        return shell.LeaveSetupAsync();
     }
 }
 
@@ -214,6 +219,7 @@ public sealed partial class RestoreViewModel : MasterPasswordViewModel
     public RestoreViewModel(ShellViewModel shell)
     {
         _shell = shell;
+        _label = shell.NextLocalName();
         for (int i = 1; i <= 24; i++) Words.Add(new WordInput(this, i));
     }
 
@@ -221,7 +227,19 @@ public sealed partial class RestoreViewModel : MasterPasswordViewModel
 
     [ObservableProperty] private string _phraseStatus = "Введите 24 слова. Можно вставить всю фразу в первое поле.";
     [ObservableProperty] private bool _phraseOk;
-    [ObservableProperty] private string? _backupName;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasBackup), nameof(PasswordTitle), nameof(PasswordHint))]
+    private string? _backupName;
+    /// <summary>Локальное издание: название импортируемого токена.</summary>
+    public bool IsLocal => _shell.Local != null;
+    [ObservableProperty] private string _label;
+
+    // мастер-пароль входит в ключ копии: с копией нужен прежний, без неё — придумывают новый
+    public bool HasBackup => BackupName != null;
+    public string PasswordTitle => HasBackup || IsLocal ? "Мастер-пароль копии" : "Новый мастер-пароль";
+    public string PasswordHint => HasBackup || IsLocal
+        ? "Тот, что был у токена, когда сохраняли копию. Другим паролем она не откроется."
+        : "Без копии хранилище начнётся с нуля: можно взять прежний пароль или придумать новый.";
     [ObservableProperty] private bool _isWorking;
     [ObservableProperty] private int _shake;
 
@@ -274,19 +292,31 @@ public sealed partial class RestoreViewModel : MasterPasswordViewModel
         if (dlg.ShowDialog() != true) return;
         try
         {
-            var bytes = File.ReadAllBytes(dlg.FileName);
-            if (bytes.Length == 0 || bytes.Length > 40 * 1024)
+            long size = new FileInfo(dlg.FileName).Length;
+            var bytes = size is > 0 && size <= TokenClient.MaxBackup ? File.ReadAllBytes(dlg.FileName) : [];
+            if (bytes.Length == 0)
             {
                 _shell.Snackbar.Show("Это не похоже на резервную копию: неверный размер");
                 return;
             }
-            _backup = bytes;
-            BackupName = $"{Path.GetFileName(dlg.FileName)} · {bytes.Length / 1024.0:0.#} КБ";
+            SetBackup(bytes, Path.GetFileName(dlg.FileName));
         }
-        catch (IOException e)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             _shell.Snackbar.Show("Не удалось прочитать файл: " + e.Message);
         }
+    }
+
+    internal void SetBackup(byte[] bytes, string name)
+    {
+        _backup = bytes;
+        BackupName = $"{name} · {bytes.Length / 1024.0:0.#} КБ";
+    }
+
+    private bool ValidateCopyPassword()
+    {
+        if (Password.Length == 0) PasswordError = "Введите мастер-пароль копии";
+        return PasswordError == null;
     }
 
     [RelayCommand]
@@ -300,7 +330,12 @@ public sealed partial class RestoreViewModel : MasterPasswordViewModel
     private async Task Restore()
     {
         Changed();
-        if (!PhraseOk | !ValidatePasswords())
+        if (IsLocal && !HasBackup)
+        {
+            _shell.Snackbar.Show("Выберите файл резервной копии");
+            return;
+        }
+        if (!PhraseOk | !(HasBackup ? ValidateCopyPassword() : ValidatePasswords()))
         {
             Shake++;
             return;
@@ -308,6 +343,7 @@ public sealed partial class RestoreViewModel : MasterPasswordViewModel
         IsWorking = true;
         try
         {
+            if (_shell.Local is { } local) await local.NewLocalAsync(Label.Trim().Length > 0 ? Label : _shell.NextLocalName());
             await _shell.Token.RestoreAsync(Phrase(), Password, _backup);
             WipePasswords();
             foreach (var w in Words) w.Text = "";
@@ -316,7 +352,12 @@ public sealed partial class RestoreViewModel : MasterPasswordViewModel
         }
         catch (TokenException e) when (e.Error is TokenError.BadPhrase or TokenError.BadArgs or TokenError.WrongPassword)
         {
-            PhraseStatus = e.Error == TokenError.BadPhrase ? e.Message : "Копия не подходит к этой фразе или повреждена";
+            PhraseStatus = e.Error switch
+            {
+                TokenError.BadPhrase => e.Message,
+                TokenError.WrongPassword => "Копия не открылась: слова или мастер-пароль не от неё",
+                _ => "Файл повреждён или это не резервная копия HapasVault",
+            };
             PhraseOk = false;
             Shake++;
         }
@@ -331,9 +372,9 @@ public sealed partial class RestoreViewModel : MasterPasswordViewModel
     }
 
     [RelayCommand]
-    private void Cancel()
+    private Task Cancel()
     {
         WipePasswords();
-        _shell.Page = new WelcomeViewModel(_shell);
+        return _shell.LeaveSetupAsync();
     }
 }

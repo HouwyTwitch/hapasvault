@@ -135,8 +135,30 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private string _pcsTitle = "Компьютеры этого токена";
     [ObservableProperty] private string _tokensTitle = "Токены этого компьютера";
 
+    // ---- локальное издание: имя токена и смена ----
+    public bool IsLocal => _shell.Local != null;
+    [ObservableProperty] private string _localName = "";
+
+    [RelayCommand]
+    private Task SwitchToken() => _shell.ShowTokensAsync();
+
+    [RelayCommand]
+    private async Task RenameLocal()
+    {
+        string name = LocalName.Trim();
+        if (name.Length == 0 || _shell.Token.KnownTokens.FirstOrDefault(t => t.Active) is not { } cur) return;
+        if (!await _shell.RunAsync(() => _shell.Token.RenameTokenAsync(cur.Index, name))) return;
+        _shell.LocalName = LocalName = _shell.Token.KnownTokens.FirstOrDefault(t => t.Active)?.Label ?? name;
+        _shell.Snackbar.Show($"Токен переименован: «{LocalName}»");
+    }
+
     private async Task LoadBindingsAsync()
     {
+        if (IsLocal)
+        {
+            LocalName = _shell.LocalName;
+            return;
+        }
         Tokens.Clear();
         foreach (var t in _shell.Token.KnownTokens) Tokens.Add(new TokenItem(t, this));
         TokensTitle = $"Токены этого компьютера · {Tokens.Count} из 4";
@@ -424,8 +446,11 @@ public sealed partial class SettingsViewModel : ObservableObject
     {
         bool ok = await _shell.ShowDialogAsync(new ConfirmDialogViewModel
         {
-            Title = "Стереть токен?",
-            Message = "Все записи и сопряжение будут удалены с токена без возможности отмены. " +
+            Title = IsLocal ? $"Удалить токен «{_shell.LocalName}»?" : "Стереть токен?",
+            Message = IsLocal
+                ? "Файлы токена со всеми записями будут удалены с этого компьютера. Другие токены не затрагиваются. " +
+                  "Вернуть данные можно только по 24 словам и резервной копии.\n\nЧтобы продолжить, введите СБРОС."
+                : "Все записи и сопряжение будут удалены с токена без возможности отмены. " +
                       "Вернуть данные можно только по 24 словам и резервной копии.\n\nЧтобы продолжить, введите СБРОС.",
             ConfirmText = "Стереть всё",
             IsDanger = true,
@@ -435,7 +460,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         if (!ok) return;
         if (await _shell.RunAsync(() => _shell.Token.FactoryResetAsync()))
         {
-            _shell.Snackbar.Show("Токен стёрт");
+            _shell.Snackbar.Show(IsLocal ? "Токен удалён" : "Токен стёрт");
             _shell.Page = null;
             await _shell.RefreshAsync();
         }

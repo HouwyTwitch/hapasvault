@@ -49,7 +49,9 @@ public sealed class RadialController
             default:
                 // токена нет или он не настроен — показываем главное окно
                 ShowMainWindow();
-                _shell.Snackbar.Show("Радиальное меню работает, когда токен подключён и настроен");
+                _shell.Snackbar.Show(_shell.Local != null
+                    ? "Радиальное меню работает, когда токен выбран"
+                    : "Радиальное меню работает, когда токен подключён и настроен");
                 break;
         }
     }

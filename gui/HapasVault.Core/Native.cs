@@ -26,6 +26,11 @@ internal static unsafe partial class Native
     [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial nint pmapi_create(string? identityPath);
     [LibraryImport(Lib)] internal static partial void pmapi_destroy(nint h);
+    [LibraryImport(Lib)] internal static partial nint pmapi_create_local();
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] internal static partial int pmapi_local_open(nint h, string path);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] internal static partial int pmapi_local_new(nint h, string path, string label);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] internal static partial int pmapi_local_label(string path, byte* label, nuint cap);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] internal static partial int pmapi_local_rename(string path, string label);
     [LibraryImport(Lib)] internal static partial int pmapi_is_paired(nint h);
     [LibraryImport(Lib)] internal static partial int pmapi_has_key(nint h);
     [LibraryImport(Lib)] internal static partial void pmapi_set_argon(nint h, uint kib, uint passes);

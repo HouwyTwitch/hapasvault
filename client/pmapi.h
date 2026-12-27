@@ -25,7 +25,8 @@
 #  define PMAPI __attribute__((visibility("default")))
 #endif
 
-#define PMAPI_VERSION 9   /* 9: pmapi_has_simulator, протокол 6 (эпоха привязки);
+#define PMAPI_VERSION 10  /* 10: локальные токены (pmapi_*_local);
+                             9: pmapi_has_simulator, протокол 6 (эпоха привязки);
                              8: до 4 токенов на ПК и 4 ПК на токен; 7: бэкап частями */
 
 typedef struct pmapi pmapi;
@@ -46,6 +47,20 @@ PMAPI uint32_t pmapi_max_backup(void);
 /* Хэндл и файл идентичности ПК (отсутствие файла — не ошибка). */
 PMAPI pmapi  *pmapi_create(const char *identity_path);
 PMAPI void    pmapi_destroy(pmapi *h);
+
+/* ---- локальные токены: хранилище в файлах, без платы и без симулятора (pmlocal.h) ----
+ * Хэндл из pmapi_create_local не открывает ни портов, ни сокетов. Работают те же
+ * setup/restore/unlock/list/get/... , а вместо attach — выбор токена по пути base
+ * (файлы base.pmkey и base.pmbak). detach закрывает токен и стирает ключи.
+ * attach, pair, who, token_*, pc_* для такого хэндла возвращают PMC_E_NO_DEVICE. */
+PMAPI pmapi  *pmapi_create_local(void);
+/* Выбрать существующий токен (останется закрытым до unlock). */
+PMAPI int     pmapi_local_open(pmapi *h, const char *base);
+/* Куда записать новый токен: дальше setup_begin/commit или restore. Файлов ещё нет. */
+PMAPI int     pmapi_local_new(pmapi *h, const char *base, const char *label);
+/* Имя токена из файла ключа / переименовать (хэндл не нужен). */
+PMAPI int     pmapi_local_label(const char *base, char *label, size_t cap);
+PMAPI int     pmapi_local_rename(const char *base, const char *label);
 PMAPI int     pmapi_is_paired(const pmapi *h);
 PMAPI int     pmapi_has_key(const pmapi *h);
 PMAPI void    pmapi_set_argon(pmapi *h, uint32_t kib, uint32_t passes);

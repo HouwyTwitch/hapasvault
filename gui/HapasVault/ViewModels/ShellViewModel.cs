@@ -53,6 +53,10 @@ public sealed partial class ShellViewModel : ObservableObject
     }
 
     public ITokenClient Token { get; private set; }
+    /// <summary>Локальное издание: клиент файловых токенов (null — USB или демо).</summary>
+    public TokenClient? Local => Token is TokenClient { IsLocal: true } t ? t : null;
+    /// <summary>Имя выбранного локального токена.</summary>
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(Status))] private string _localName = "";
     public AppSettings Settings { get; }
     public ThemeManager Theme { get; }
     public SnackbarViewModel Snackbar { get; } = new();
@@ -96,6 +100,9 @@ public sealed partial class ShellViewModel : ObservableObject
     public string Status => Page switch
     {
         _ when IsDemo => "Демо-режим",
+        TokensViewModel => "Выбор токена",
+        LockViewModel when Local != null => $"«{LocalName}» закрыт",
+        VaultShellViewModel when Local != null => $"«{LocalName}» открыт",
         ConnectViewModel => "Токен не найден",
         PairViewModel => "Не сопряжён",
         WelcomeViewModel or SetupViewModel or RestoreViewModel => "Новый токен",
@@ -146,7 +153,22 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         try
         {
-            if (!Token.IsAttached) await Token.AttachAsync();
+            if (Local is { } local)
+            {
+                if (!local.IsAttached)
+                {
+                    if (Page is SetupViewModel or RestoreViewModel or TokensViewModel) return;
+                    var tokens = local.KnownTokens;
+                    if (tokens.Count != 1)
+                    {
+                        Page = new TokensViewModel(this, tokens);
+                        return;
+                    }
+                    await local.SelectLocalAsync(tokens[0].Id);      // единственный — выбирать не из чего
+                }
+                LocalName = local.KnownTokens.FirstOrDefault(t => t.Active)?.Label ?? "";
+            }
+            else if (!Token.IsAttached) await Token.AttachAsync();
             if (!Token.IsPaired)
             {
                 Show(() => new PairViewModel(this));
@@ -176,12 +198,55 @@ public sealed partial class ShellViewModel : ObservableObject
         }
     }
 
+    // ---------- локальные токены ----------
+
+    /// <summary>Закрыть текущий токен и показать выбор.</summary>
+    public async Task ShowTokensAsync()
+    {
+        if (Local is not { } local) return;
+        await LockAsync();
+        try
+        {
+            await local.DetachAsync();
+            Info = null;
+            LocalName = "";
+            Page = new TokensViewModel(this, local.KnownTokens);
+        }
+        catch (TokenException e)
+        {
+            Page = new TokensViewModel(this, []);
+            Snackbar.Show(e.Message);
+        }
+    }
+
+    public async Task SelectLocalAsync(string id)
+    {
+        if (Local is { } local && await RunAsync(() => local.SelectLocalAsync(id))) await RefreshAsync();
+    }
+
+    /// <summary>Отмена настройки или восстановления: к началу.</summary>
+    public async Task LeaveSetupAsync()
+    {
+        if (Local != null) await ShowTokensAsync();
+        else Page = new WelcomeViewModel(this);
+    }
+
+    /// <summary>Свободное имя для нового локального токена.</summary>
+    public string NextLocalName()
+    {
+        IReadOnlyList<KnownToken> tokens = [];
+        try { tokens = Local?.KnownTokens ?? []; }
+        catch (TokenException) { }      // папка не читается — ошибка будет при записи
+        for (int i = tokens.Count + 1; ; i++)
+            if (tokens.All(t => t.Label != $"Токен {i}")) return $"Токен {i}";
+    }
+
     private readonly HashSet<string> _labeled = new();
 
     /// <summary>Имя этого ПК — токену (видно в списке компьютеров на других ПК). Раз за запуск на токен.</summary>
     private async Task LabelThisPcAsync()
     {
-        if (IsDemo || Token.KnownTokens.FirstOrDefault(t => t.Active) is not { } t || !_labeled.Add(t.Id)) return;
+        if (IsDemo || Local != null || Token.KnownTokens.FirstOrDefault(t => t.Active) is not { } t || !_labeled.Add(t.Id)) return;
         try
         {
             await Token.SetPcLabelAsync(Environment.MachineName);
@@ -233,6 +298,17 @@ public sealed partial class ShellViewModel : ObservableObject
         _errorDepth++;
         try
         {
+            if (Local != null)
+            {
+                // связи и сессий нет: либо хранилище закрыто, либо ошибка файла
+                if (e.Error == TokenError.Locked) await RefreshAsync();
+                else
+                {
+                    Snackbar.Show(e.Message);
+                    if (Page == null) await ShowTokensAsync();
+                }
+                return;
+            }
             switch (e.Error)
             {
                 case TokenError.Disconnected:

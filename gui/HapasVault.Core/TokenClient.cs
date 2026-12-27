@@ -167,6 +167,7 @@ public sealed unsafe partial class TokenClient : ITokenClient
     {
         get
         {
+            if (IsLocal) return LocalTokens();
             var list = new List<KnownToken>();
             byte* id = stackalloc byte[8];
             byte* label = stackalloc byte[64];
@@ -178,7 +179,8 @@ public sealed unsafe partial class TokenClient : ITokenClient
         }
     }
 
-    public Task RenameTokenAsync(int index, string label) => Call(h => Native.pmapi_token_rename(h, index, label));
+    public Task RenameTokenAsync(int index, string label) =>
+        IsLocal ? RenameLocalAsync(index, label) : Call(h => Native.pmapi_token_rename(h, index, label));
     public Task ForgetTokenAsync(int index) => Call(h => Native.pmapi_token_forget(h, index));
 
     public Task<IReadOnlyList<PairedPc>> GetPcsAsync() => Run<IReadOnlyList<PairedPc>>(h =>

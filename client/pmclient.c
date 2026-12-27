@@ -12,6 +12,7 @@
 #endif
 
 #include "pmclient.h"
+#include "pmutil.h"
 #include "bip39.h"
 #include "kdf.h"
 #include "monocypher.h"
@@ -21,7 +22,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static void os_rng(void *buf, size_t len)
+void pm_os_rng(void *buf, size_t len)
 {
 #ifdef _WIN32
     if (BCryptGenRandom(NULL, (PUCHAR)buf, (ULONG)len, BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0) abort();
@@ -39,7 +40,7 @@ void pmc_init(pm_client *c, pmc_xfer_fn xfer, void *ctx)
     c->xfer_ctx = ctx;
     c->argon_blocks = 65536;   /* 64 МиБ */
     c->argon_passes = 3;
-    os_rng(c->sk, 32);
+    pm_os_rng(c->sk, 32);
     crypto_x25519_public_key(c->pk, c->sk);
 }
 
@@ -56,7 +57,7 @@ static int widen(const char *utf8, wchar_t *out, int cap)
 }
 #endif
 
-static FILE *open_utf8(const char *path, const char *mode)
+FILE *pm_open_utf8(const char *path, const char *mode)
 {
 #ifdef _WIN32
     wchar_t wp[MAX_PATH * 2], wm[8];
@@ -69,7 +70,7 @@ static FILE *open_utf8(const char *path, const char *mode)
 
 /* Запись через временный файл и переименование: сбой посреди записи не
  * портит единственную копию ключа ПК. На POSIX файл сразу создаётся 0600. */
-static int write_atomic(const char *path, const uint8_t *data, size_t len)
+int pm_write_atomic(const char *path, const uint8_t *data, size_t len)
 {
     char tmp[1024];
     if (strlen(path) + 5 > sizeof tmp) return PMC_E_FILE;
@@ -179,7 +180,7 @@ int pmc_identity_save(pm_client *c, const char *path)
     data = out.pbData;
     data_len = out.cbData;
 #endif
-    rc = write_atomic(path, data, data_len);
+    rc = pm_write_atomic(path, data, data_len);
 #ifdef _WIN32
     LocalFree(out.pbData);
 #endif
@@ -190,7 +191,7 @@ int pmc_identity_save(pm_client *c, const char *path)
 int pmc_identity_load(pm_client *c, const char *path)
 {
     uint8_t raw[2048];
-    FILE *f = open_utf8(path, "rb");
+    FILE *f = pm_open_utf8(path, "rb");
     if (!f) return PMC_E_FILE;
     size_t n = fread(raw, 1, sizeof raw, f);
     fclose(f);
@@ -387,7 +388,7 @@ int pmc_connect(pm_client *c)
     }
     if (!c->paired) return PMC_E_NOT_PAIRED;
     uint8_t esk[32], epk[32];
-    os_rng(esk, 32);
+    pm_os_rng(esk, 32);
     crypto_x25519_public_key(epk, esk);
     c->buf_out[0] = FR_HELLO;
     memcpy(c->buf_out + 1, c->pk, 32);
@@ -432,25 +433,31 @@ int pmc_info(pm_client *c, pmc_info_t *info)
 
 /* ---------------- ключи ---------------- */
 
-static int password_hash(pm_client *c, const char *password, uint8_t pw_hash[32])
+int pm_password_hash(const uint8_t k_pc[32], const char *password, uint32_t kib, uint32_t passes,
+                     uint8_t pw_hash[32])
 {
     uint8_t salt[16];
-    pm_salt_from_kpc(c->k_pc, salt);
-    void *work = malloc((size_t)c->argon_blocks * 1024u);
+    pm_salt_from_kpc(k_pc, salt);
+    void *work = malloc((size_t)kib * 1024u);
     if (!work) return PMC_E_MEMORY;
-    crypto_argon2_config cfg = {CRYPTO_ARGON2_ID, c->argon_blocks, c->argon_passes, 1};
+    crypto_argon2_config cfg = {CRYPTO_ARGON2_ID, kib, passes, 1};
     crypto_argon2_inputs in = {(const uint8_t *)password, salt, (uint32_t)strlen(password), 16};
     crypto_argon2(pw_hash, 32, work, cfg, in, crypto_argon2_no_extras);
-    crypto_wipe(work, (size_t)c->argon_blocks * 1024u);
+    crypto_wipe(work, (size_t)kib * 1024u);
     free(work);
     return 0;
+}
+
+static int password_hash(pm_client *c, const char *password, uint8_t pw_hash[32])
+{
+    return pm_password_hash(c->k_pc, password, c->argon_blocks, c->argon_passes, pw_hash);
 }
 
 int pmc_setup_begin(pm_client *c, char *words, size_t cap)
 {
     if (cap < 256) return PMC_E_BUF;
     uint8_t req[33], rand_pc[32];
-    os_rng(rand_pc, 32);
+    pm_os_rng(rand_pc, 32);
     req[0] = CMD_SETUP_BEGIN;
     memcpy(req + 1, rand_pc, 32);
     const uint8_t *d = NULL;

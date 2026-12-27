@@ -316,6 +316,92 @@ internal static class Screenshots
         return 0;
     }
 
+    /// <summary>
+    /// Локальное издание на настоящем файловом движке во временной папке: первый запуск, создание,
+    /// импорт резервной копии, выбор из нескольких токенов, настройки.
+    /// </summary>
+    public static async Task<int> RunLocalAsync(MainWindow window, ShellViewModel shell, string dir)
+    {
+        Directory.CreateDirectory(dir);
+        window.Width = 1280;
+        window.Height = 820;
+        window.Left = window.Top = 0;
+        shell.Theme.Mode = ThemeMode.Light;
+        shell.Theme.Seed = ThemeManager.DefaultSeed;
+        shell.Theme.Apply(animate: false);
+        const string pw = "корова-батарея-скрепка";
+        string phrase = "";
+        byte[] backup = [];
+
+        static void Expect(bool ok, string what) { if (!ok) throw new InvalidOperationException(what); }
+        async Task Shot(string name)
+        {
+            await Settle();
+            Save(window, Path.Combine(dir, name + ".png"));
+            Console.WriteLine($"ok   {name}");
+        }
+
+        try
+        {
+            await shell.RefreshAsync();
+            Expect(shell.Page is TokensViewModel { Tokens.Count: 0 }, "первый запуск: ожидался пустой выбор токена");
+            await Shot("L1-first-run");
+
+            ((TokensViewModel)shell.Page!).CreateCommand.Execute(null);
+            var setup = (SetupViewModel)shell.Page!;
+            setup.Label = "Личный";
+            await Shot("L2-setup");
+            await setup.BeginCommand.ExecuteAsync(null);
+            Expect(setup.Words.Count == 24, "нет 24 слов");
+            phrase = string.Join(' ', setup.Words.Select(w => w.Word));
+            setup.Step = SetupStep.Password;
+            setup.Password = setup.Confirm = pw;
+            await setup.CreateCommand.ExecuteAsync(null);
+            Expect(setup.Step == SetupStep.Done, "токен не создан");
+            await setup.FinishCommand.ExecuteAsync(null);
+            await shell.Token.AddAsync("Почта", "Яндекс", "ivan@ya.ru", "секрет");
+            backup = await shell.Token.BackupAsync();
+            var vault = (VaultShellViewModel)shell.Page!;
+            await vault.Vault.LoadAsync();
+            await Shot("L3-vault");
+
+            vault.Section = Section.Settings;
+            await Settle();
+            ScrollTo(window, "Память токена");
+            await Shot("L4-settings");
+
+            await shell.ShowTokensAsync();
+            ((TokensViewModel)shell.Page!).ImportCommand.Execute(null);
+            var import = (RestoreViewModel)shell.Page!;
+            import.Label = "Рабочий (копия платы)";
+            import.Words[0].Text = phrase;
+            import.SetBackup(backup, "hapasvault.pmbak");
+            await Shot("L5-import");
+            import.Password = "не тот пароль";
+            await import.RestoreCommand.ExecuteAsync(null);
+            Expect(shell.Page == import && shell.Token.KnownTokens.Count == 1, "неверный пароль: импорт должен отказать и ничего не создать");
+            import.Changed();
+            import.Password = pw;
+            await import.RestoreCommand.ExecuteAsync(null);
+            Expect(shell.Page is VaultShellViewModel && (await shell.Token.ListAsync()).Count == 1, "копия не импортирована");
+
+            await shell.ShowTokensAsync();
+            var pick = (TokensViewModel)shell.Page!;
+            Expect(pick.Tokens.Count == 2, "ожидалось два токена");
+            await Shot("L6-select");
+            await pick.Tokens[0].SelectCommand.ExecuteAsync(null);
+            Expect(shell.Page is LockViewModel, "после выбора — экран мастер-пароля");
+            await Shot("L7-lock");
+            return 0;
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine("FAIL " + e.Message);
+            File.WriteAllText(Path.Combine(dir, "errors.txt"), e.ToString());
+            return 1;
+        }
+    }
+
     // дать отыграть анимациям и привязкам
     private static void ScrollTo(Window window, string text)
     {

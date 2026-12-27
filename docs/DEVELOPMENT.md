@@ -24,6 +24,7 @@ firmware/    прошивка для RP2040/RP2350
   emu/              запуск прошивки в эмуляторе RP2040 (rp2040js) для CI
 sim/         виртуальный токен: TCP 127.0.0.1:47123 или --pty, flash = файл
 client/      библиотека ПК (pmclient), транспорты TCP и USB CDC; pmapi — DLL для программы
+  pmlocal.c    локальные токены: хранилище в файлах, без платы, протокола и симулятора
 tools/       pmcli — консольный клиент; pmhwtest — проверка платы
 tests/       автотесты ядра и клиента, фаззер pmfuzz
 gui/
@@ -83,6 +84,16 @@ cmake -S . -B build -A x64 && cmake --build build --config Release
 dotnet test gui/HapasVault.Core.Tests -c Release
 dotnet publish gui/HapasVault/HapasVault.csproj -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o publish
 ```
+
+**Локальная версия** (токены в файлах, без платы) — тот же проект с
+`-p:LocalEdition=true`, получается `HapasVaultLocal.exe` со своей папкой данных
+`%APPDATA%\HapasVaultLocal`. Отличия собраны в `Edition.cs`, движок — `client/pmlocal.c`,
+обёртка — `TokenClient.Local.cs`:
+```
+dotnet publish gui/HapasVault/HapasVault.csproj -c Release -r win-x64 --self-contained -p:LocalEdition=true -p:PublishSingleFile=true -o publish-local
+```
+Между сборками двух версий удаляйте `gui/HapasVault/obj`. Тесты: `pmlocal` в ctest
+(включая перенос копий плата → файл → плата) и `LocalTests` в C#.
 
 Ключи запуска: `--demo` (без токена, мастер-пароль `demo`), `--tray` (сразу в
 трей), `--screenshots <каталог>` (отрисовать все экраны в PNG и выйти — так их

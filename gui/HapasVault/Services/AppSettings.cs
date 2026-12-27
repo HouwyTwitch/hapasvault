@@ -12,12 +12,15 @@ namespace HapasVault.Services;
 public sealed class AppSettings
 {
     public static string Folder { get; } =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "HapasVault");
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), Edition.Id);
 
     private static string FilePath => Path.Combine(Folder, "settings.json");
 
     /// <summary>Ключ этого ПК (защищён DPAPI в pmapi).</summary>
     public static string IdentityPath => Path.Combine(Folder, "pmclient.id");
+
+    /// <summary>Локальное издание: файлы токенов (.pmkey и .pmbak).</summary>
+    public static string TokensFolder => Path.Combine(Folder, "tokens");
 
     public ThemeMode Theme { get; set; } = ThemeMode.System;
     public PaletteStyle Palette { get; set; } = PaletteStyle.TonalSpot;

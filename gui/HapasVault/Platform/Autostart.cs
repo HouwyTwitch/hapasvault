@@ -10,7 +10,7 @@ namespace HapasVault.Platform;
 public static class Autostart
 {
     private const string Key = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    private const string Name = "HapasVault";
+    private static string Name => Edition.Id;
     public const string TrayArg = "--tray";
 
     private static string Command => $"\"{Environment.ProcessPath}\" {TrayArg}";
